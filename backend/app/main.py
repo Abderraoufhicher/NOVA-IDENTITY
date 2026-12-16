@@ -198,8 +198,6 @@ def userinfo(request:Request,db:Session=Depends(db_dep)):
     if 'profile' in scopes: data['name']=user.full_name
     if 'email' in scopes: data.update(email=user.email,email_verified=user.email_verified)
     return data
-); name:str; description:str=''; redirect_uris:list[str]; allowed_scopes:list[str]=['openid','profile','email']; confidential:bool=True
-class UserStatusIn(BaseModel): active:bool
 
 @app.get('/health')
 def health(): return {'status':'ok','service':'nova-identity'}
