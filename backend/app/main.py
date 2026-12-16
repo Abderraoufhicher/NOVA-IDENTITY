@@ -137,6 +137,7 @@ def token(request:Request,grant_type:str=Form(...),code:str|None=Form(None),redi
         if not row or row.used or row.expires_at.replace(tzinfo=timezone.utc)<now() or row.client_id!=client_id or row.redirect_uri!=redirect_uri or not code_verifier or not pkce_ok(code_verifier,row.code_challenge): fail(400,'Invalid authorization code or PKCE verifier')
         row.used=True;user=db.get(User,row.user_id);scope=row.scope;nonce=row.nonce
         if not user or not user.active: fail(400,'User is no longer active')
+        if not user or not user.active: fail(400,'User is no longer active')
         family=str(uuid.uuid4());refresh_raw=random_token();db.add(RefreshSession(token_hash=digest(refresh_raw),family_id=family,user_id=user.id,client_id=client.id,scope=scope,expires_at=now()+timedelta(days=settings.refresh_token_days)));db.commit()
         access=issue_token(user.id,client.id,'access',timedelta(minutes=settings.access_token_minutes),{'scope':scope})
         out={'access_token':access,'token_type':'Bearer','expires_in':settings.access_token_minutes*60,'refresh_token':refresh_raw,'scope':scope}
