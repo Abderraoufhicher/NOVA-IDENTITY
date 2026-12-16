@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     access_token_minutes: int = 10
     refresh_token_days: int = 30
     admin_emails: str = ''
+    admin_bootstrap_token: str = ''
     secure_cookies: bool = False
 
     @property
