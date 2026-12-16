@@ -7,7 +7,7 @@ Central identity and access platform for the NOVA product family. Independent of
 - PostgreSQL in production; SQLite for local development and tests.
 - Product integrations are registered as OAuth/OIDC clients. Each client has its own redirect URI allow-list, allowed scopes and active status.
 - Product authorization remains in each product. An identity login does not grant ERP, commerce, or future product permissions.
-- React administration portal foundation for managing the identity service and registered applications.
+- React administration portal for registering product clients and managing the central user directory, including account deactivation and session revocation.
 
 ## Security boundaries
 Never share password hashes or sessions between products. Link existing accounts only through an explicit, verified account-linking process. Use HTTPS, secure cookies, strong SECRET_KEY, persistent RSA signing keys, rate limiting at the edge, and managed secrets in production. Do not use the development signing key in production.
@@ -39,4 +39,4 @@ cd frontend && npm install && npm run dev
 See docs/OIDC-INTEGRATION.md, docs/DEPLOYMENT.md, and docs/SECURITY.md.
 
 ## Status
-Initial implementation foundation. Production rollout requires configured persistent signing keys, PostgreSQL, HTTPS, SMTP, operational rate limiting/monitoring, security review, and integration tests against each NOVA product.
+Initial implementation foundation with passing GitHub Actions CI. Production rollout is not yet approved: email verification and recovery delivery, MFA/passkeys, consent UI, end-user session management, formal OIDC conformance testing, independent security review, and per-product SSO integration remain outstanding. Do not direct production traffic to this service until these controls are completed.
