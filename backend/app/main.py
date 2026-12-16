@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
-import secrets, uuid
+import secrets, uuid, json
+from cryptography.hazmat.primitives import serialization
 from fastapi import FastAPI, Depends, HTTPException, Request, Form
 from fastapi.responses import RedirectResponse, JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
@@ -47,8 +48,13 @@ def discovery():
 @app.get('/.well-known/jwks.json')
 def jwks():
     if not settings.jwt_public_key: fail(503,'JWT_PUBLIC_KEY is not configured')
-    key=jwt.algorithms.RSAAlgorithm.from_jwk(settings.jwt_public_key) if settings.jwt_public_key.lstrip().startswith('{') else jwt.algorithms.RSAAlgorithm.from_jwk(__import__('json').dumps(__import__('json').loads(jwt.algorithms.RSAAlgorithm.to_jwk(jwt.algorithms.RSAAlgorithm.from_pem(settings.jwt_public_key.encode())))))
-    return {'keys':[dict(jwt.algorithms.RSAAlgorithm.to_jwk(key),kid='nova-rsa-1',use='sig',alg='RS256')]}
+    if settings.jwt_public_key.lstrip().startswith('{'):
+        key=json.loads(settings.jwt_public_key)
+    else:
+        public_key=serialization.load_pem_public_key(settings.jwt_public_key.encode())
+        key=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(public_key))
+    key.update({'kid':'nova-rsa-1','use':'sig','alg':'RS256'})
+    return {'keys':[key]}
 @app.post('/api/auth/register',status_code=201)
 def register(body:RegisterIn,db:Session=Depends(db_dep)):
     email=str(body.email).lower()
