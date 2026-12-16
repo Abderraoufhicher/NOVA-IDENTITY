@@ -55,6 +55,16 @@ def test_oidc_authorization_code_pkce_and_single_use(monkeypatch):
             assert created.json()['email_verified'] is True
             login=client.post('/api/auth/login',json={'email':'root@nova.com','password':'a-long-test-password-123'})
             assert login.status_code==200
+            guest=client.post('/api/auth/register',json={'email':'guest@nova.com','password':'another-long-password-123','full_name':'Guest User'})
+            assert guest.status_code==201
+            directory=client.get('/api/admin/users').json()['items']
+            guest_record=next(item for item in directory if item['email']=='guest@nova.com')
+            disabled=client.patch('/api/admin/users/'+guest_record['id']+'/status',json={'active':False})
+            assert disabled.status_code==200 and disabled.json()['sessions_revoked'] is True
+            own_disable=client.patch('/api/admin/users/'+created.json()['id']+'/status',json={'active':False})
+            assert own_disable.status_code==409
+            bad_redirect=client.post('/api/admin/clients',json={'client_id':'bad-redirect','name':'Bad Redirect','redirect_uris':['http://localhost.attacker.test/callback'],'allowed_scopes':['openid'],'confidential':True})
+            assert bad_redirect.status_code==422
             redirect_uri='https://erp.example.test/oidc/callback?source=nova'
             registered=client.post('/api/admin/clients',json={'client_id':'nova-erp-test','name':'NOVA ERP Test','redirect_uris':[redirect_uri],'allowed_scopes':['openid','profile','email'],'confidential':True})
             assert registered.status_code==201
