@@ -14,6 +14,11 @@ class Settings(BaseSettings):
     admin_emails: str = ''
     admin_bootstrap_token: str = ''
     secure_cookies: bool = False
+    cors_origins_raw: str = ''
+
+    @property
+    def cors_origins(self) -> list[str]:
+        return [x.strip() for x in self.cors_origins_raw.split(',') if x.strip()]
 
     @property
     def admins(self) -> set[str]:
