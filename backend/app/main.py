@@ -46,7 +46,14 @@ def valid_redirect_uri(uri:str)->bool:
 
 class RegisterIn(BaseModel): email:EmailStr; password:str=Field(min_length=12,max_length=128); full_name:str=Field(default='',max_length=200)
 class LoginIn(BaseModel): email:EmailStr; password:str
-class ClientIn(BaseModel): client_id:str=Field(pattern=r'^[a-zA-Z0-9._-]{3,80}
+class ClientIn(BaseModel):
+    client_id:str=Field(pattern=r"^[a-zA-Z0-9._-]{3,80}$")
+    name:str
+    description:str=''
+    redirect_uris:list[str]
+    allowed_scopes:list[str]=['openid','profile','email']
+    confidential:bool=True
+class UserStatusIn(BaseModel): active:bool
 
 @app.get('/health')
 def health(): return {'status':'ok','service':'nova-identity'}
