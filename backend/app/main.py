@@ -32,8 +32,17 @@ def current_user(request:Request,db:Session):
 
 def admin_guard(request:Request,db:Session):
     user=current_user(request,db)
-    if not user or user.email not in settings.admins: fail(403,'NOVA Identity administrator access required')
+    if not user or not user.email_verified or user.email not in settings.admins: fail(403,'NOVA Identity administrator access required')
     return user
+
+def valid_redirect_uri(uri:str)->bool:
+    try:
+        parts=urlsplit(uri)
+        if parts.username or parts.password or not parts.hostname: return False
+        if parts.scheme=='https': return True
+        return parts.scheme=='http' and parts.hostname in {'localhost','127.0.0.1','::1'}
+    except ValueError:
+        return False
 
 class RegisterIn(BaseModel): email:EmailStr; password:str=Field(min_length=12,max_length=128); full_name:str=Field(default='',max_length=200)
 class LoginIn(BaseModel): email:EmailStr; password:str
@@ -87,8 +96,8 @@ def me(request:Request,db:Session=Depends(db_dep)):
 def create_client(body:ClientIn,request:Request,db:Session=Depends(db_dep)):
     admin_guard(request,db)
     if db.get(OAuthClient,body.client_id): fail(409,'client_id already exists')
-    if not body.redirect_uris or any(not u.startswith('https://') and not u.startswith('http://localhost') for u in body.redirect_uris): fail(422,'Redirect URIs must use HTTPS (localhost is allowed for development)')
-    if 'openid' not in body.allowed_scopes: fail(422,'openid scope is required')
+    if not body.redirect_uris or len(set(body.redirect_uris))!=len(body.redirect_uris) or any(not valid_redirect_uri(u) for u in body.redirect_uris): fail(422,'Redirect URIs must be unique HTTPS URLs (exact localhost URLs are allowed for development)')
+    if not set(body.allowed_scopes).issubset({'openid','profile','email'}) or 'openid' not in body.allowed_scopes: fail(422,'Only supported OIDC scopes openid, profile and email may be granted')
     secret=random_token(40) if body.confidential else None
     client=OAuthClient(id=body.client_id,name=body.name,description=body.description,secret_hash=hash_password(secret) if secret else None,redirect_uris=body.redirect_uris,allowed_scopes=body.allowed_scopes,confidential=body.confidential)
     db.add(client);db.commit()
@@ -127,6 +136,7 @@ def token(request:Request,grant_type:str=Form(...),code:str|None=Form(None),redi
         row=db.get(AuthorizationCode,digest(code or ''))
         if not row or row.used or row.expires_at.replace(tzinfo=timezone.utc)<now() or row.client_id!=client_id or row.redirect_uri!=redirect_uri or not code_verifier or not pkce_ok(code_verifier,row.code_challenge): fail(400,'Invalid authorization code or PKCE verifier')
         row.used=True;user=db.get(User,row.user_id);scope=row.scope;nonce=row.nonce
+        if not user or not user.active: fail(400,'User is no longer active')
         family=str(uuid.uuid4());refresh_raw=random_token();db.add(RefreshSession(token_hash=digest(refresh_raw),family_id=family,user_id=user.id,client_id=client.id,scope=scope,expires_at=now()+timedelta(days=settings.refresh_token_days)));db.commit()
         access=issue_token(user.id,client.id,'access',timedelta(minutes=settings.access_token_minutes),{'scope':scope})
         out={'access_token':access,'token_type':'Bearer','expires_in':settings.access_token_minutes*60,'refresh_token':refresh_raw,'scope':scope}
