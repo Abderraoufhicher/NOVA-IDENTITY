@@ -14,7 +14,7 @@ from .models import User, OAuthClient, AuthorizationCode, RefreshSession, LoginS
 from .security import hash_password, verify_password, digest, random_token, pkce_ok, issue_token
 
 app=FastAPI(title='NOVA Identity',version='0.1.0',description='Central OIDC identity provider for NOVA products')
-app.add_middleware(CORSMiddleware,allow_origins=[],allow_credentials=True,allow_methods=['GET','POST'],allow_headers=['Authorization','Content-Type'])
+app.add_middleware(CORSMiddleware,allow_origins=settings.cors_origins,allow_credentials=True,allow_methods=['GET','POST'],allow_headers=['Authorization','Content-Type','X-NOVA-Bootstrap-Token'])
 def db_dep():
     db=SessionLocal()
     try: yield db
@@ -43,7 +43,7 @@ def health(): return {'status':'ok','service':'nova-identity'}
 @app.get('/.well-known/openid-configuration')
 def discovery():
     base=settings.issuer.rstrip('/')
-    return {'issuer':base,'authorization_endpoint':base+'/oauth/authorize','token_endpoint':base+'/oauth/token','userinfo_endpoint':base+'/oauth/userinfo','jwks_uri':base+'/.well-known/jwks.json','revocation_endpoint':base+'/oauth/revoke','response_types_supported':['code'],'subject_types_supported':['public'],'id_token_signing_alg_values_supported':['RS256'],'scopes_supported':['openid','profile','email'],'token_endpoint_auth_methods_supported':['client_secret_basic','client_secret_post','none'],'grant_types_supported':['authorization_code','refresh_token'],'code_challenge_methods_supported':['S256'],'claims_supported':['sub','email','email_verified','name']}
+    return {'issuer':base,'authorization_endpoint':base+'/oauth/authorize','token_endpoint':base+'/oauth/token','userinfo_endpoint':base+'/oauth/userinfo','jwks_uri':base+'/.well-known/jwks.json','revocation_endpoint':base+'/oauth/revoke','response_types_supported':['code'],'subject_types_supported':['public'],'id_token_signing_alg_values_supported':['RS256'],'scopes_supported':['openid','profile','email'],'token_endpoint_auth_methods_supported':['client_secret_post','none'],'grant_types_supported':['authorization_code','refresh_token'],'code_challenge_methods_supported':['S256'],'claims_supported':['sub','email','email_verified','name']}
 @app.get('/.well-known/jwks.json')
 def jwks():
     if not settings.jwt_public_key: fail(503,'JWT_PUBLIC_KEY is not configured')
@@ -110,7 +110,7 @@ def authorize(request:Request,response_type:str,client_id:str,redirect_uri:str,s
     scopes=set(scope.split());
     if 'openid' not in scopes or not scopes.issubset(set(client.allowed_scopes)): fail(400,'Invalid scope')
     user=current_user(request,db)
-    if not user: return JSONResponse({'error':'login_required','login_endpoint':'/api/auth/login'},status_code=401)
+    if not user: return RedirectResponse('/login?return_to='+__import__('urllib.parse',fromlist=['quote']).quote(str(request.url),safe=''),status_code=302)
     raw=random_token(32);db.add(AuthorizationCode(code_hash=digest(raw),client_id=client.id,user_id=user.id,redirect_uri=redirect_uri,scope=' '.join(sorted(scopes)),nonce=nonce,code_challenge=code_challenge,expires_at=now()+timedelta(minutes=5)));db.commit()
     url=redirect_uri+('&' if '?' in redirect_uri else '?')+'code='+raw+'&state='+state
     return RedirectResponse(url,status_code=302)
@@ -126,11 +126,14 @@ def token(request:Request,grant_type:str=Form(...),code:str|None=Form(None),redi
         family=str(uuid.uuid4());refresh_raw=random_token();db.add(RefreshSession(token_hash=digest(refresh_raw),family_id=family,user_id=user.id,client_id=client.id,scope=scope,expires_at=now()+timedelta(days=settings.refresh_token_days)));db.commit()
         access=issue_token(user.id,client.id,'access',timedelta(minutes=settings.access_token_minutes),{'scope':scope})
         out={'access_token':access,'token_type':'Bearer','expires_in':settings.access_token_minutes*60,'refresh_token':refresh_raw,'scope':scope}
-        if 'openid' in scope: out['id_token']=issue_token(user.id,client.id,'id',timedelta(minutes=settings.access_token_minutes),{'email':user.email,'email_verified':user.email_verified,'name':user.full_name,'nonce':nonce,'at_hash':None})
+        if 'openid' in scope: out['id_token']=issue_token(user.id,client.id,'id',timedelta(minutes=settings.access_token_minutes),{'email':user.email,'email_verified':user.email_verified,'name':user.full_name,'nonce':nonce})
         return out
     if grant_type=='refresh_token':
         row=db.get(RefreshSession,digest(refresh_token or ''))
-        if not row or row.revoked or row.expires_at.replace(tzinfo=timezone.utc)<now() or row.client_id!=client.id: fail(400,'Invalid refresh token')
+        if not row or row.expires_at.replace(tzinfo=timezone.utc)<now() or row.client_id!=client.id: fail(400,'Invalid refresh token')
+        if row.revoked:
+            for reused in db.scalars(select(RefreshSession).where(RefreshSession.family_id==row.family_id)).all(): reused.revoked=True
+            db.commit();fail(400,'Refresh token reuse detected; session family revoked')
         row.revoked=True;new_raw=random_token();db.add(RefreshSession(token_hash=digest(new_raw),family_id=row.family_id,user_id=row.user_id,client_id=row.client_id,scope=row.scope,expires_at=now()+timedelta(days=settings.refresh_token_days)));db.commit()
         access=issue_token(row.user_id,client.id,'access',timedelta(minutes=settings.access_token_minutes),{'scope':row.scope})
         return {'access_token':access,'token_type':'Bearer','expires_in':settings.access_token_minutes*60,'refresh_token':new_raw,'scope':row.scope}
