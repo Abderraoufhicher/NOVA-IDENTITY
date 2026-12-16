@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 import secrets, uuid, json
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from cryptography.hazmat.primitives import serialization
 from fastapi import FastAPI, Depends, HTTPException, Request, Form
 from fastapi.responses import RedirectResponse, JSONResponse
@@ -105,6 +106,7 @@ def disable_client(client_id:str,request:Request,db:Session=Depends(db_dep)):
 def authorize(request:Request,response_type:str,client_id:str,redirect_uri:str,scope:str,state:str,code_challenge:str,code_challenge_method:str='S256',nonce:str|None=None,db:Session=Depends(db_dep)):
     client=db.get(OAuthClient,client_id)
     if response_type!='code' or not client or not client.active: fail(400,'Invalid client or response_type')
+    if len(state)<16 or len(state)>512 or len(nonce or '')<16: fail(400,'Strong state and nonce values are required')
     if redirect_uri not in (client.redirect_uris or []): fail(400,'redirect_uri is not registered')
     if code_challenge_method!='S256' or len(code_challenge)<43: fail(400,'PKCE S256 is required')
     scopes=set(scope.split());
@@ -112,7 +114,9 @@ def authorize(request:Request,response_type:str,client_id:str,redirect_uri:str,s
     user=current_user(request,db)
     if not user: return RedirectResponse('/login?return_to='+__import__('urllib.parse',fromlist=['quote']).quote(str(request.url),safe=''),status_code=302)
     raw=random_token(32);db.add(AuthorizationCode(code_hash=digest(raw),client_id=client.id,user_id=user.id,redirect_uri=redirect_uri,scope=' '.join(sorted(scopes)),nonce=nonce,code_challenge=code_challenge,expires_at=now()+timedelta(minutes=5)));db.commit()
-    url=redirect_uri+('&' if '?' in redirect_uri else '?')+'code='+raw+'&state='+state
+    parts=urlsplit(redirect_uri)
+    query=parse_qsl(parts.query,keep_blank_values=True)+[('code',raw),('state',state)]
+    url=urlunsplit((parts.scheme,parts.netloc,parts.path,urlencode(query),parts.fragment))
     return RedirectResponse(url,status_code=302)
 @app.post('/oauth/token')
 def token(request:Request,grant_type:str=Form(...),code:str|None=Form(None),redirect_uri:str|None=Form(None),client_id:str=Form(...),client_secret:str|None=Form(None),code_verifier:str|None=Form(None),refresh_token:str|None=Form(None),db:Session=Depends(db_dep)):
