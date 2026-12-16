@@ -15,7 +15,6 @@ from .security import hash_password, verify_password, digest, random_token, pkce
 
 app=FastAPI(title='NOVA Identity',version='0.1.0',description='Central OIDC identity provider for NOVA products')
 app.add_middleware(CORSMiddleware,allow_origins=[],allow_credentials=True,allow_methods=['GET','POST'],allow_headers=['Authorization','Content-Type'])
-Base.metadata.create_all(bind=engine)
 def db_dep():
     db=SessionLocal()
     try: yield db
@@ -56,11 +55,13 @@ def jwks():
     key.update({'kid':'nova-rsa-1','use':'sig','alg':'RS256'})
     return {'keys':[key]}
 @app.post('/api/auth/register',status_code=201)
-def register(body:RegisterIn,db:Session=Depends(db_dep)):
+def register(body:RegisterIn,request:Request,db:Session=Depends(db_dep)):
     email=str(body.email).lower()
+    if email in settings.admins and (not settings.admin_bootstrap_token or not secrets.compare_digest(request.headers.get('x-nova-bootstrap-token',''),settings.admin_bootstrap_token)):
+        fail(403,'Administrator account creation requires the one-time bootstrap token')
     if db.scalar(select(User).where(User.email==email)): fail(409,'Email already registered')
-    user=User(email=email,full_name=body.full_name,password_hash=hash_password(body.password),email_verified=False)
-    db.add(user);db.commit();return {'id':user.id,'email':user.email,'email_verified':False,'message':'Account created. Email verification delivery must be configured before production.'}
+    user=User(email=email,full_name=body.full_name,password_hash=hash_password(body.password),email_verified=(email in settings.admins))
+    db.add(user);db.commit();return {'id':user.id,'email':user.email,'email_verified':user.email_verified,'message':'Account created. Email verification delivery must be configured before production.'}
 @app.post('/api/auth/login')
 def login(body:LoginIn,request:Request,db:Session=Depends(db_dep)):
     user=db.scalar(select(User).where(User.email==str(body.email).lower()))
