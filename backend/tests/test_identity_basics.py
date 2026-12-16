@@ -46,14 +46,14 @@ def test_oidc_authorization_code_pkce_and_single_use(monkeypatch):
     monkeypatch.setattr(settings,'jwt_private_key',private)
     monkeypatch.setattr(settings,'jwt_public_key',public)
     monkeypatch.setattr(settings,'issuer','http://testserver')
-    monkeypatch.setattr(settings,'admin_emails','root@nova.test')
+    monkeypatch.setattr(settings,'admin_emails','root@nova.com')
     monkeypatch.setattr(settings,'admin_bootstrap_token','one-time-bootstrap-secret')
     try:
         with TestClient(app) as client:
-            created=client.post('/api/auth/register',headers={'X-NOVA-Bootstrap-Token':'one-time-bootstrap-secret'},json={'email':'root@nova.test','password':'a-long-test-password-123','full_name':'NOVA Admin'})
+            created=client.post('/api/auth/register',headers={'X-NOVA-Bootstrap-Token':'one-time-bootstrap-secret'},json={'email':'root@nova.com','password':'a-long-test-password-123','full_name':'NOVA Admin'})
             assert created.status_code==201
             assert created.json()['email_verified'] is True
-            login=client.post('/api/auth/login',json={'email':'root@nova.test','password':'a-long-test-password-123'})
+            login=client.post('/api/auth/login',json={'email':'root@nova.com','password':'a-long-test-password-123'})
             assert login.status_code==200
             redirect_uri='https://erp.example.test/oidc/callback?source=nova'
             registered=client.post('/api/admin/clients',json={'client_id':'nova-erp-test','name':'NOVA ERP Test','redirect_uris':[redirect_uri],'allowed_scopes':['openid','profile','email'],'confidential':True})
