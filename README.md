@@ -3,7 +3,7 @@
 Central identity and access platform for the NOVA product family. Independent of every business product and designed for future applications.
 
 ## Architecture
-- FastAPI identity service with OIDC discovery, authorization-code flow, PKCE (S256), RS256 JWT access/ID tokens, refresh-token rotation, revocation, UserInfo and JWKS.
+- FastAPI identity service with OIDC discovery, authorization-code flow, PKCE (S256), RS256 JWT access/ID tokens, refresh-token rotation with reuse-family revocation, revocation, UserInfo and JWKS.
 - PostgreSQL in production; SQLite for local development and tests.
 - Product integrations are registered as OAuth/OIDC clients. Each client has its own redirect URI allow-list, allowed scopes and active status.
 - Product authorization remains in each product. An identity login does not grant ERP, commerce, or future product permissions.
@@ -18,6 +18,7 @@ cp .env.example .env
 python -m venv .venv
 . .venv/bin/activate
 pip install -r backend/requirements-dev.txt
+cd backend && alembic upgrade head && cd ..
 uvicorn backend.app.main:app --reload
 ```
 API docs: http://localhost:8000/docs
